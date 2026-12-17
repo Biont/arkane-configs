@@ -78,7 +78,19 @@ root_device=$(findmnt -no SOURCE -T "$arkdep_dir" | sed 's/\[.*\]//')
 persist_shared() {
     local name=$1 path=$2
     local subvol="$arkdep_dir/shared/$name"
-    if [[ ! -d "$subvol" ]]; then
+    # A plain directory left behind by an older scheme (e.g. the mkdir-based
+    # /arkdep/shared/docker from before subvolumes were used) is not a
+    # subvolume. Moving it aside lets creation below proceed, instead of
+    # writing an fstab entry that fails at boot with
+    # "'arkdep/shared/<name>' is not a valid subvolume" and drops the system
+    # into the emergency shell.
+    if [[ -e "$subvol" ]] && ! btrfs subvolume show "$subvol" >/dev/null 2>&1; then
+        local aside="$subvol.plain"
+        [[ -e "$aside" ]] && aside="$subvol.plain.$(date +%Y%m%d-%H%M%S)"
+        printf "Warning: %s is not a Btrfs subvolume; moving it to %s\n" "$subvol" "$aside"
+        mv "$subvol" "$aside" || cleanup_and_quit "Failed to move $subvol aside"
+    fi
+    if [[ ! -e "$subvol" ]]; then
         printf "Creating shared Btrfs subvolume for %s...\n" "$path"
         btrfs subvolume create "$subvol"
         if [[ -d "$path" ]] && ! mountpoint -q "$path"; then
