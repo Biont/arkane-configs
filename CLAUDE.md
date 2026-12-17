@@ -100,7 +100,7 @@ Scripts in `.d/` directories execute in alphanumeric order (00_, 05_, 10_, 20_, 
 
 **post_install.d/**
 - `00_aur.sh` - Install AUR packages using temporary build user
-- `05_docker.sh` - Enable Docker socket and systemd-gig services, add docker to useradd EXTRA_GROUPS
+- `05_docker.sh` - Enable Docker socket and systemd-gig services, add docker to useradd EXTRA_GROUPS, enable `dnsmasq-docker.service` and mask the stock `dnsmasq.service`
 - `10_postinstall.sh` - Enable services, configure Plymouth, install mkcert
 - `20_shellm.sh` - Download and install shellm utility
 
@@ -235,6 +235,18 @@ EXEC_STOP=docker compose down
 **Active Services:**
 - Port 11434: Ollama
 - Port 7860: Open WebUI
+
+### DNS resolution
+
+Three cooperating pieces, all baked into the image:
+
+- **NetworkManager's dnsmasq plugin** (`dns=dnsmasq` in `overlay/post_bootstrap/etc/NetworkManager/conf.d/dnsmasq.conf`): NM runs dnsmasq on `127.0.0.1:53`, and `/etc/resolv.conf` points there. Custom names live in **one file**: `overlay/post_bootstrap/etc/NetworkManager/dnsmasq.d/custom.conf` (e.g. `address=/telvanni/192.168.178.114`, `*.ddev.site`, `fritz.box` → router). Add new LAN names there, nowhere else. Names pointing at 127.0.0.1 (`llama.internal`, `embedding.llama.internal`) are fronted by Caddy (`overlay/post_install/etc/caddy/Caddyfile`).
+- **`dnsmasq-docker.service`**: a second dnsmasq bound to `172.17.0.1:53` for Docker containers (NM's instance never binds docker0); it forwards everything to 127.0.0.1. Enabled in `05_docker.sh`.
+- **systemd-resolved**: ships with `DNSStubListener=no` (main config replaced in the post_bootstrap overlay) plus the drop-in `overlay/post_bootstrap/etc/systemd/resolved.conf.d/90-biont.conf`, which sets `DNS=127.0.0.1` (resolved uses the same dnsmasq as everyone else) and `ResolveUnicastSingleLabel=yes`.
+
+**Gotcha:** systemd >= 246 defaults `ResolveUnicastSingleLabel=no`: resolved refuses to forward dotless names (`telvanni`) over classic DNS, so NSS apps fail with NXDOMAIN while `dig @127.0.0.1 telvanni` works. The drop-in above is what keeps dotless names working — don't remove it.
+
+The stock Arch `dnsmasq.service` is masked in `05_docker.sh`; never enable it, it would fight NM's instance for port 53.
 
 ### arkane-postinstall
 
