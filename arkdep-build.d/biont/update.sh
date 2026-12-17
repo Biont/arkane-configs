@@ -92,7 +92,8 @@ persist_shared() {
     fi
     if [[ ! -e "$subvol" ]]; then
         printf "Creating shared Btrfs subvolume for %s...\n" "$path"
-        btrfs subvolume create "$subvol"
+        # Abort instead of writing an fstab entry for a subvolume that doesn't exist
+        btrfs subvolume create "$subvol" || cleanup_and_quit "Failed to create subvolume $subvol"
         if [[ -d "$path" ]] && ! mountpoint -q "$path"; then
             printf "Seeding %s from the running deployment...\n" "$subvol"
             cp -a --reflink=auto "$path/." "$subvol/"
